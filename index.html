@@ -3267,15 +3267,15 @@ function setupLocal() {
 }
 function setupNet(code, err = '') {
   const nm = store('localStorage', 'me') || '', j = !!code;
-  const join = `<div class="field"><label for="code">合言葉（5文字）</label><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" value="${esc(code)}" ${err ? 'aria-invalid="true" aria-describedby="ce"' : ''}>${err ? `<p class="msg" id="ce">⚠ ${esc(err)}</p>` : ''}</div>`;
+  const join = `<div class="field"><label for="code">合言葉（5文字）</label><input id="code" maxlength="12" inputmode="email" autocomplete="off" autocapitalize="characters" value="${esc(code)}" ${err ? 'aria-invalid="true" aria-describedby="ce"' : ''}>${err ? `<p class="msg" id="ce">⚠ ${esc(err)}</p>` : ''}</div>`;
   show(`<form class="card" id="f"><h2>${j ? '部屋に入る' : '離れた端末と対戦'}</h2>${BRIEF}${nameField('me', 'あなたの名前・チーム名（8文字まで）', nm)}
-  ${j ? join + '<button class="btn primary">部屋に入る</button>' : '<button type="button" class="btn primary" id="make">部屋を作る</button><p class="sub">部屋があるときは、合言葉を入れて入る。</p>' + join + '<button class="btn">部屋に入る</button>'}${back}
+  ${j ? join + '<button class="btn primary">部屋に入る</button>' : '<p>部屋を作るのは<strong>1人だけ</strong>。もう1人は、下に合言葉を入れて入る。</p><button type="button" class="btn primary" id="make">部屋を作る</button>' + join + '<button class="btn">部屋に入る</button>'}${back}
   <p class="sub">名前は対戦相手に見えます。本名でなくてかまいません。試合の内容はサーバーに保存しません。</p></form>`);
   const keep = () => { store('localStorage', 'me', $('me').value.trim()); audio(); return val('me', 'ななしさん'); };
   $('back').onclick = leave;
   if ($('make')) $('make').onclick = () => openRoom('duel', keep());
   $('f').onsubmit = e => {
-    e.preventDefault(); const c = $('code').value.trim().toUpperCase(), n = keep();
+    e.preventDefault(); const c = $('code').value.normalize('NFKC').replace(/[^0-9A-Za-z]/g, '').toUpperCase(), n = keep();
     if (!/^[A-HJ-NP-Z2-9]{5}$/.test(c)) return setupNet(c, '合言葉は英数字5文字です。相手の画面と見くらべて入れ直してください。');
     enterRoom(c, n);
   };
@@ -3320,7 +3320,8 @@ async function connect(o, saved) {
   me.save = () => store('sessionStorage', 'room', { code: me.code, id: me.id, name: me.name, host: me.host, meta: me.meta, g: G ? G.g : 0, log: G ? G.log : [], seen: G ? G.seen : 0, prev: G ? G.prev : null, secret: G ? G.secret : null });
   me.send = (k, d) => { if (me.wire) me.wire.send({ k, id: me.id, ...d }); };
   me.push = () => { me.save(); if (me.meta) me.send('state', { meta: me.meta, g: G ? G.g : -1, log: G ? G.log : [], prev: G ? G.prev : null }); };
-  me.close = () => { clearInterval(me.timer); if (me.wire) me.wire.close(); store('sessionStorage', 'room', null); $('net').textContent = ''; };
+  me.free = f => { let n = 0; if (me.host && !me.meta.started) me.meta.seats.forEach((s, i) => { if (s && s.id !== me.id && f(s)) { me.meta.seats[i] = null; n++; } }); if (n) { me.meta.v++; me.push(); me.draw(); } };
+  me.close = () => { clearInterval(me.timer); me.send('bye'); if (me.wire) me.wire.close(); store('sessionStorage', 'room', null); $('net').textContent = ''; };
   me.start = () => { me.meta.started = true; me.meta.v++; seat(); begin({ mode: 'net' }); me.push(); };
   me.showReady = () => { if (me.ready > G.g && $('ready')) { $('ready').hidden = false; $('ready').textContent = '相手は次の試合で待っています'; } };
   me.draw = () => { if (net !== me) return; if (!G) lobby(); status(); };
@@ -3339,7 +3340,9 @@ async function connect(o, saved) {
   const onMsg = m => { chain = chain.then(() => handle(m)).catch(e => console.error(e)); };
   async function handle(m) {
     if (net !== me || !m || typeof m.id !== 'string') return; me.last[m.id] = Date.now();
+    if (m.k === 'bye') { me.free(s => s.id === m.id); return; }
     if (m.k === 'join' && me.host) {
+      me.free(s => s.id !== m.id && Date.now() - (me.last[s.id] || me.born) > 9000);   // 開き直した人が、前の自分の席にじゃまされないように
       const s = me.meta.seats; let i = s.findIndex(x => x && x.id === m.id);
       if (i < 0 && !me.meta.started && (i = s.indexOf(null)) >= 0) {
         let n = okName(m.name); if (s.some(x => x && x.name === n)) n = n.slice(0, 7) + '2';
@@ -3383,7 +3386,7 @@ async function connect(o, saved) {
     const wire = await openWire(me.code, onMsg, up => { if (net !== me) return; me.up = up; if (up) setTimeout(hello, 0); me.draw(); });
     if (net !== me) return wire.close(); me.wire = wire;
   } catch { if (net === me) { me.close(); net = null; setupNet(me.host ? '' : me.code); $('f').insertAdjacentHTML('afterbegin', '<p class="msg" role="alert" style="color:var(--ng);font-weight:700">⚠ 通信の部品を読みこめませんでした。ネットのつながりを確かめて、もう一度押してください。</p>'); } return; }
-  me.timer = setInterval(() => { hello(); me.draw(); }, 4000); me.save();
+  me.timer = setInterval(() => { me.free(s => Date.now() - (me.last[s.id] || me.born) > 13000); hello(); me.draw(); }, 4000); me.save();
 }
 function qr(text) { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
 function lobby() {
@@ -3392,11 +3395,11 @@ function lobby() {
   const late = !m && Date.now() - net.born > 7000;
   const html = net.host
     ? `<h1>${m.kind === 'screen' ? '代表の2人は、この部屋に入る' : '相手にこの合言葉を伝える'}</h1>${web ? `<div class="qr" role="img" aria-label="部屋に入るQRコード">${qr(url)}</div>` : ''}<p class="code">${net.code}</p>${seats}
-       ${full ? '<button class="btn primary" id="go">試合をはじめる</button>' : `<p class="sub">QRコードを読むか、「離れて対戦」で合言葉を入れる</p>${web ? '<button class="btn" id="copy">部屋のURLをコピーする</button>' : ''}`}`
-    : m ? `<h1>${net.me < 0 ? '観戦で入りました' : '部屋に入りました'}</h1>${seats}<p class="sub">部屋を作った人が始めるのを待つ</p>`
+       ${full ? '<button class="btn primary" id="go">試合をはじめる</button>' : `<p class="sub">QRコードを読むか、「離れて対戦」で合言葉を入れる。入るまで、この画面は開いたままにする</p>${web ? '<button class="btn" id="copy">部屋のURLをコピーする</button>' : ''}${m.kind === 'duel' ? '<button class="btn" id="other">相手も部屋を作ったときは、合言葉で入る</button>' : ''}`}`
+    : m ? `<h1>${net.me < 0 ? '観戦で入りました' : '部屋に入りました'}</h1>${seats}<p class="sub">${net.me < 0 ? '席が2つともうまっています。空いたら自動で座ります' : '部屋を作った人が始めるのを待つ。この画面は開いたままにする'}</p>`
       : `<h1>部屋をさがしています</h1><p class="code">${esc(net.code)}</p>${late ? '<p>⚠ まだ見つかりません。合言葉と、部屋を作った人の画面が開いているかを確かめてください。</p>' : ''}`;
   const all = `<div class="card" style="text-align:center">${html}</div>`;
-  if (net.html !== all || $('menu').hidden) { net.html = all; const y = scrollY; show(all); scrollTo(0, y); if ($('go')) $('go').onclick = net.start; if ($('copy')) $('copy').onclick = async () => { try { await navigator.clipboard.writeText(url); $('copy').textContent = '✓ コピーしました'; } catch { $('copy').textContent = url; } }; }
+  if (net.html !== all || $('menu').hidden) { net.html = all; const y = scrollY; show(all); scrollTo(0, y); if ($('go')) $('go').onclick = net.start; if ($('other')) $('other').onclick = () => { const o = net; net = null; o.close(); $('bar').hidden = true; history.replaceState(null, '', location.pathname + (FAST ? '?fast' : '')); setupNet(''); $('code').focus(); }; if ($('copy')) $('copy').onclick = async () => { try { await navigator.clipboard.writeText(url); $('copy').textContent = '✓ コピーしました'; } catch { $('copy').textContent = url; } }; }
 }
 
 /* ===== はじまり ===== */
