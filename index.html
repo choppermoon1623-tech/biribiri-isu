@@ -463,7 +463,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 /* はじめる前の3つの約束 */
 .brief{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--s2)}
 .brief b{font-size:var(--fs-sm);line-height:1.4;padding:var(--s1) var(--s3);border-radius:var(--r-pill);background:var(--navy1);border:1px solid var(--edge1);white-space:nowrap}
-#over-title:focus{outline:none}
+#over-title:focus,#menu :is(h1,h2):focus{outline:none}
 .over h2{font-size:var(--fs-h2)}
 .talk{transition:opacity .15s}.talk.rest{opacity:.5}
 #ready{font-weight:700;color:var(--gold1)}
@@ -3007,7 +3007,7 @@ function again() {
   else { G.g++; G.first = 1 - G.first; fresh(); }
   render();
 }
-function fresh() { Object.assign(G, { log: [], seen: 0, sel: null, secret: null, handed: '', show: null, busy: false, job: '', peek: null }); }
+function fresh() { Object.assign(G, { overAt: 0, log: [], seen: 0, sel: null, secret: null, handed: '', show: null, busy: false, job: '', peek: null }); }
 
 /* ===== 手をすすめる ===== */
 async function setTrap(c) {
@@ -3158,10 +3158,11 @@ async function reveal(i) {
   if (h.hit) { paint(after, { sat: h.sit, zap: h.sit, trap: h.sit, who: h.w }); sfx.zap(); lightning(h.sit); try { navigator.vibrate && navigator.vibrate([400, 60, 300]); } catch {} }
   else { paint(after, { sat: h.sit, trap: h.trap, who: h.w }); $('chairs').querySelector('.sat').classList.add('safe'); sfx.safe(); }
   paintScore(after, false); $('log').innerHTML = table(after);
+  run.told = true; if (net) net.save();                // ここで開き直しても、同じ演出をくり返さない
   const lost = before.score[h.w];
   $('say').innerHTML = `<div class="res ${h.hit ? 'hit' : 'safe'}">${h.hit ? symbol('volt') + 'ビリビリ！' : '✓ セーフ！'}</div><p>${h.hit ? (lost ? `${n[h.w]}の${lost}点が消えた` : `${n[h.w]}に電流`) + `（${after.shock[h.w]}回目）` : `${n[h.w]}に+${h.sit}点。電流は${h.trap}番だった`}</p>`;
   await wait(900); if (!ok()) return;
-  const next = () => { if (!ok()) return; G.show = null; G.seen = i + 1; render(); };
+  const next = () => { if (!ok()) return; G.show = null; G.seen = i + 1; if (net) net.save(); render(); };
   if (G.mode === 'net' && net.me < 0) { await wait(3600); next(); }
   else act(`<button class="btn primary" id="go">${after.over ? '結果を見る' : '次へ'}</button>`, { go: next });
 }
@@ -3197,12 +3198,13 @@ function finish(s) {
       if (o.win >= 0) r[G.level][o.win]++; store('localStorage', 'habit', h); store('localStorage', 'record', r);
     }
   }
+  G.overAt = G.overAt || performance.now(); if (net) net.save();
   paintScore(s, false); paint(s); say(''); act('');
   const watch = G.mode === 'net' && net.me < 0, r = G.mode === 'cpu' && store('localStorage', 'record');
   overlay(`${o.win < 0 ? '' : '<div class="cup" aria-hidden="true"></div>'}<h1 class="big" id="over-title">${o.win < 0 ? '引き分け' : n[o.win] + 'の勝ち！'}</h1><p>${why}</p>
     <div class="final num"><span style="color:var(--a)">${n[0]}<b>${s.score[0]}</b></span><span style="color:var(--b)">${n[1]}<b>${s.score[1]}</b></span></div>
     <div class="log">${table(s)}</div>${r ? `<p class="sub">${LEVELS[G.level]}との通算　${r[G.level][0]}勝${r[G.level][1]}敗</p>` : ''}
-    ${watch && !net.host ? '<p class="sub">次の試合が始まるまで待つ</p>' : '<button class="btn primary" id="go">先攻を入れかえてもう1回</button><p class="sub" id="ready" role="status" hidden></p>'}<button class="btn" id="end">最初の画面へ</button>`);
+    ${watch && !net.host ? '<p class="sub" id="ready" role="status">次の試合が始まるまで待つ</p>' : '<button class="btn primary" id="go">先攻を入れかえてもう1回</button><p class="sub" id="ready" role="status" hidden></p>'}<button class="btn" id="end">最初の画面へ</button>`);
   if ($('go')) $('go').onclick = again; $('end').onclick = leave; if (net) net.showReady();
 }
 function leave() { if (net) net.close(); net = null; G = null; document.body.classList.remove('screen'); history.replaceState(null, '', location.pathname + (FAST ? '?fast' : '')); home(); }
@@ -3218,7 +3220,13 @@ $('snd').onclick = () => { sound = !sound; store('localStorage', 'sound', sound)
 /* ===== 表紙と準備 ===== */
 const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
 const RULES = `<ol class="rules"><li>1〜12番のイスが並ぶ。「しかける人」が1つにだけ電流をしかけ、「座る人」が1つ選んで座る。</li><li>セーフなら、イスの番号がそのまま得点になり、そのイスはなくなる。</li><li>ビリビリなら、それまでの得点が0になる。イスは残る。</li><li>1回ごとに役を交代する。</li><li>先に${GOAL}点で勝ち。電流を${MAXS}回受けたら負け。イスが残り1脚になったら、得点の多いほうが勝ち（同点なら電流の少ないほう）。</li></ol>`;
-function show(html) { $('menu').innerHTML = html; $('menu').hidden = false; $('game').hidden = true; shut(); scrollTo(0, 0); }
+let lastMode = '';
+function show(html, to = []) {                         // to：キーボード操作のとき、次にフォーカスを置く id の候補。なければ見出し
+  $('menu').innerHTML = html; $('menu').hidden = false; $('game').hidden = true; shut(); scrollTo(0, 0);
+  const a = document.activeElement; if (!kb || (a && a !== document.body && a.getClientRects().length)) return;
+  const t = to.map(id => id && $(id)).find(Boolean) || $('menu').querySelector('h1,h2'); if (!t) return;
+  if (/^H/.test(t.tagName)) t.tabIndex = -1; t.focus({ preventScroll: true });
+}
 const symbol = (id, cls = '') => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
 $('rules').innerHTML = `<h2 id="rules-heading">遊び方</h2>${RULES}<form method="dialog"><button class="btn primary">とじる</button></form>`;
 function home() {
@@ -3239,7 +3247,8 @@ function home() {
       <button class="guide" id="guide">${symbol('book')}ルールを見る</button>
     </div>
     <p class="foot">テレビの企画をヒントにした個人制作のゲームです。<wbr>番組・放送局とは関係ありません。</p>
-  </div>`);
+  </div>`, [lastMode, 'm-cpu']);
+  document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => lastMode = b.id));
   $('guide').onclick = () => $('rules').showModal();
   $('m-cpu').onclick = setupCpu; $('m-local').onclick = setupLocal; $('m-net').onclick = () => setupNet(''); $('m-big').onclick = () => openRoom('screen', '');
 }
@@ -3270,7 +3279,7 @@ function setupNet(code, err = '') {
   const join = `<div class="field"><label for="code">合言葉（5文字）</label><input id="code" maxlength="12" inputmode="email" autocomplete="off" autocapitalize="characters" value="${esc(code)}" ${err ? 'aria-invalid="true" aria-describedby="ce"' : ''}>${err ? `<p class="msg" id="ce">⚠ ${esc(err)}</p>` : ''}</div>`;
   show(`<form class="card" id="f"><h2>${j ? '部屋に入る' : '離れた端末と対戦'}</h2>${BRIEF}${nameField('me', 'あなたの名前・チーム名（8文字まで）', nm)}
   ${j ? join + '<button class="btn primary">部屋に入る</button>' : '<p>部屋を作るのは<strong>1人だけ</strong>。もう1人は、下に合言葉を入れて入る。</p><button type="button" class="btn primary" id="make">部屋を作る</button>' + join + '<button class="btn">部屋に入る</button>'}${back}
-  <p class="sub">名前は対戦相手に見えます。本名でなくてかまいません。試合の内容はサーバーに保存しません。</p></form>`);
+  <p class="sub">名前は対戦相手に見えます。本名でなくてかまいません。試合の内容はサーバーに保存しません。</p></form>`, [err && 'code']);
   const keep = () => { store('localStorage', 'me', $('me').value.trim()); audio(); return val('me', 'ななしさん'); };
   $('back').onclick = leave;
   if ($('make')) $('make').onclick = () => openRoom('duel', keep());
@@ -3317,13 +3326,13 @@ async function connect(o, saved) {
   if (net) net.close();
   const me = net = { ...o, last: {}, full: false, up: false, me: -1, ready: -1, at: {}, stuck: 0, timer: 0, born: Date.now() };
   const seat = () => { me.me = me.meta ? me.meta.seats.findIndex(s => s && s.id === me.id) : -1; };
-  me.save = () => store('sessionStorage', 'room', { code: me.code, id: me.id, name: me.name, host: me.host, meta: me.meta, g: G ? G.g : 0, log: G ? G.log : [], seen: G ? G.seen : 0, prev: G ? G.prev : null, secret: G ? G.secret : null });
+  me.save = () => store('sessionStorage', 'room', { code: me.code, id: me.id, name: me.name, host: me.host, meta: me.meta, g: G ? G.g : 0, log: G ? G.log : [], seen: G ? G.seen + (G.show && G.show.told ? 1 : 0) : 0, scored: G ? G.scored : undefined, prev: G ? G.prev : null, secret: G ? G.secret : null });
   me.send = (k, d) => { if (me.wire) me.wire.send({ k, id: me.id, ...d }); };
   me.push = () => { me.save(); if (me.meta) me.send('state', { meta: me.meta, g: G ? G.g : -1, log: G ? G.log : [], prev: G ? G.prev : null }); };
   me.free = f => { let n = 0; if (me.host && !me.meta.started) me.meta.seats.forEach((s, i) => { if (s && s.id !== me.id && f(s)) { me.meta.seats[i] = null; n++; } }); if (n) { me.meta.v++; me.push(); me.draw(); } };
   me.close = () => { clearInterval(me.timer); me.send('bye'); if (me.wire) me.wire.close(); store('sessionStorage', 'room', null); $('net').textContent = ''; };
   me.start = () => { me.meta.started = true; me.meta.v++; seat(); begin({ mode: 'net' }); me.push(); };
-  me.showReady = () => { if (me.ready > G.g && $('ready')) { $('ready').hidden = false; $('ready').textContent = '相手は次の試合で待っています'; } };
+  me.showReady = () => { if (me.ready > G.g && $('ready')) { $('ready').hidden = false; $('ready').textContent = me.me < 0 ? '次の試合は、2人とも「もう1回」を押すと始まります' : '相手は次の試合で待っています'; } };
   me.draw = () => { if (net !== me) return; if (!G) lobby(); status(); };
   const status = () => {
     const t = Date.now(), away = me.meta ? me.meta.seats.filter((s, i) => s && i !== me.me && t - (me.last[s.id] || me.born) > 13000) : [];
@@ -3365,6 +3374,11 @@ async function connect(o, saved) {
         }
         if (me.me >= 0) { me.ready = m.g; me.showReady(); return; }   // 席の人は、自分で「もう1回」を押して進む
         if (G.show || (s.over && G.seen < s.hist.length)) return;       // 観戦は、結果を見せてから次へ
+        if (s.over) {                                    // 1人だけが「もう1回」を押しても結果を残す。2人そろい、少し見せてから進む
+          const on = me.meta.seats.map(x => x && me.at[x.id] >= m.g);
+          if (!(on[0] && on[1]) && m.log.length < 2) { me.ready = m.g; me.showReady(); return; }
+          if (performance.now() - G.overAt < (FAST ? 400 : 5000)) return;
+        }
       }
       me.stuck = 0;
       const longer = m.g > G.g || (m.g === G.g && m.log.length > G.log.length), same = m.g === G.g && m.log.length === G.log.length;
@@ -3379,7 +3393,7 @@ async function connect(o, saved) {
     } else if (m.k === 'say' && G && TALK[m.i]) { const s = me.meta.seats.find(x => x && x.id === m.id); if (s) bubble(s.name, TALK[m.i]); }
   }
   $('bar').hidden = false; $('quit').textContent = 'やめる';
-  if (saved && me.meta && me.meta.started) { seat(); begin({ mode: 'net', g: saved.g, log: saved.log, seen: saved.seen, prev: saved.prev, secret: saved.secret }); } else { seat(); me.draw(); }
+  if (saved && me.meta && me.meta.started) { seat(); begin({ mode: 'net', g: saved.g, log: saved.log, seen: saved.seen, scored: saved.scored, prev: saved.prev, secret: saved.secret }); } else { seat(); me.draw(); }
   history.replaceState(null, '', location.pathname + '?r=' + me.code + (FAST ? '&fast' : '') + (params.get('net') ? '&net=' + params.get('net') : ''));
   const hello = () => { if (me.host || (me.meta && me.meta.started && me.me >= 0)) me.push(); else me.send('join', { name: me.name }); };
   try {
@@ -3399,7 +3413,7 @@ function lobby() {
     : m ? `<h1>${net.me < 0 ? '観戦で入りました' : '部屋に入りました'}</h1>${seats}<p class="sub">${net.me < 0 ? '席が2つともうまっています。空いたら自動で座ります' : '部屋を作った人が始めるのを待つ。この画面は開いたままにする'}</p>`
       : `<h1>部屋をさがしています</h1><p class="code">${esc(net.code)}</p>${late ? '<p>⚠ まだ見つかりません。合言葉と、部屋を作った人の画面が開いているかを確かめてください。</p>' : ''}`;
   const all = `<div class="card" style="text-align:center">${html}</div>`;
-  if (net.html !== all || $('menu').hidden) { net.html = all; const y = scrollY; show(all); scrollTo(0, y); if ($('go')) $('go').onclick = net.start; if ($('other')) $('other').onclick = () => { const o = net; net = null; o.close(); $('bar').hidden = true; history.replaceState(null, '', location.pathname + (FAST ? '?fast' : '')); setupNet(''); $('code').focus(); }; if ($('copy')) $('copy').onclick = async () => { try { await navigator.clipboard.writeText(url); $('copy').textContent = '✓ コピーしました'; } catch { $('copy').textContent = url; } }; }
+  if (net.html !== all || $('menu').hidden) { const y = scrollY, at = document.activeElement.id, again = net.html; net.html = all; show(all, again ? [at, 'go'] : []); scrollTo(0, y); if ($('go')) $('go').onclick = net.start; if ($('other')) $('other').onclick = () => { const o = net; net = null; o.close(); $('bar').hidden = true; history.replaceState(null, '', location.pathname + (FAST ? '?fast' : '')); setupNet(''); $('code').focus(); }; if ($('copy')) $('copy').onclick = async () => { try { await navigator.clipboard.writeText(url); $('copy').textContent = '✓ コピーしました'; } catch { $('copy').textContent = url; } }; }
 }
 
 /* ===== はじまり ===== */
